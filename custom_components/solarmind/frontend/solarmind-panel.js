@@ -1271,7 +1271,9 @@ const Wa = (e) => e.connection.sendMessagePromise({ type: "solarmind/config" }),
   "site.price": "Prijs nu",
   "site.saved_today": "Vandaag bespaard",
   "site.cheap": "Goedkope stroom: verbruikers draaien",
-  "site.vacation": "Vakantiemodus"
+  "site.vacation": "Vakantiemodus",
+  "a.sim.no_spot": "Dynamisch en maandgemiddelde vergelijken kan zodra er spotprijzen zijn (Nord Pool-integratie of een prijssensor).",
+  "a.sim.no_formula": "Vul de spotformule van een contract in bij Instellingen → Prijzen (nettarieven, btw, ...) om dynamisch en maandgemiddelde te vergelijken."
 }, Ja = {
   "s.cat.notify": "Notifications",
   "s.cat.debug": "Debug",
@@ -1750,7 +1752,9 @@ const Wa = (e) => e.connection.sendMessagePromise({ type: "solarmind/config" }),
   "site.price": "Price now",
   "site.saved_today": "Saved today",
   "site.cheap": "Cheap power: loads are running",
-  "site.vacation": "Vacation mode"
+  "site.vacation": "Vacation mode",
+  "a.sim.no_spot": "Comparing dynamic and monthly average needs spot prices (Nord Pool integration or a price sensor).",
+  "a.sim.no_formula": "Fill in a contract's spot formula under Settings → Prices (grid fees, VAT, ...) to compare dynamic and monthly average."
 };
 let ha = "nl";
 const Xa = (e) => {
@@ -4526,7 +4530,8 @@ let T = class extends z {
               <td class="num">${k(t[r].import_eur)}</td><td class="num">${k(t[r].export_eur)}</td><td class="num">${k(t[r].net_eur)}</td></tr>`)}
           </table>
           <div class="note">${o("a.sim.energy").replace("{imp}", De(e.energy.import_kwh)).replace("{exp}", De(e.energy.export_kwh)).replace("{from}", new Date(e.start * 1e3).toLocaleDateString(yt())).replace("{to}", new Date(e.end * 1e3).toLocaleDateString(yt()))}
-            ${Object.values(t).some((r) => r.missing_minutes) ? l`<br />${o("a.sim.missing")}` : h}</div>` : h}
+            ${Object.values(t).some((r) => r.missing_minutes) ? l`<br />${o("a.sim.missing")}` : h}
+            ${e.spot_available ? e.spot_formula ? h : l`<br />${o("a.sim.no_formula")}` : l`<br />${o("a.sim.no_spot")}`}</div>` : h}
     </div>`;
   }
   _sessions() {

@@ -400,13 +400,18 @@ def ws_simulate(hass: HomeAssistant, connection, msg) -> None:
              "price_import": msg.get("fixed_import", settings.get("price_import", 0.3)),
              "price_export": msg.get("fixed_export", settings.get("price_export", 0.04))}
     scenarios = {"current": settings, "fixed": fixed}
-    if coordinator.prices.spot:
+    # Spot scenarios need the contract formula: without grid fees a raw spot price would look far too cheap.
+    formula = settings.get("price_mode") == PRICE_SPOT or any(
+        float(settings.get(k) or 0) for k in ("spot_import_adder", "spot_import_fixed", "spot_vat_pct")
+    ) or float(settings.get("spot_import_factor") or 1) != 1
+    if coordinator.prices.spot and formula:
         scenarios["dynamic"] = {**settings, "price_mode": PRICE_SPOT, "spot_period": SPOT_QUARTER}
         scenarios["monthly"] = {**settings, "price_mode": PRICE_SPOT, "spot_period": SPOT_MONTH}
     if settings.get("price_mode") == "entity":
         scenarios.pop("current")  # a price sensor's past values are not kept: use the booked money instead
     result = simulate(coordinator.history.samples, coordinator.prices.spot, scenarios, start, end, dt_util.get_default_time_zone())
-    result.update(start=start, end=end, currency=hass.config.currency)
+    result.update(start=start, end=end, currency=hass.config.currency, spot_available=bool(coordinator.prices.spot),
+                  spot_formula=formula)
     connection.send_result(msg["id"], result)
 
 

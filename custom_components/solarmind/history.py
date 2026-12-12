@@ -100,12 +100,6 @@ class HistoryData:
             out["samples"] = self.samples
         return out
 
-    def last_sample_ts(self) -> float | None:
-        for key in sorted(self.samples, reverse=True):
-            if self.samples[key]:
-                return float(self.samples[key][-1][0]) + 60
-        return None
-
     def add_prediction(self, slot_ts: float, pv_w: float, base_w: float) -> None:
         """Keep the prediction for a quarter as it was made at its start (first one wins)."""
         key = str(int(slot_ts))
@@ -234,6 +228,7 @@ class HistoryData:
                 _price_day(day, price_import, price_export, final=final)
                 day["money"].update(spot)
                 day["money"]["source"] = source
+                day["money"].pop("estimated", None)
                 n += 1
         if n:
             self.refresh_months([mk])

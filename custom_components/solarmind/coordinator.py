@@ -21,7 +21,11 @@ from .const import (
     HISTORY_STORAGE_KEY,
     LOAD_BATTERY,
     LOAD_EV,
+    LOAD_SWITCH,
+    MODE_SOLAR_NIGHT,
+    R_NO_SURPLUS,
     R_PEAK,
+    R_VACATION,
     STORAGE_VERSION,
     UPDATE_INTERVAL,
 )
@@ -177,6 +181,8 @@ class SolarMindCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.savings: dict[str, Any] = {}
         self.forecast_learned: dict[str, Any] = {"factor": None, "days": 0}
         self._withheld_w = 0.0
+        self._next_hist_save = 0.0
+        self._next_store_save = 0.0
         self._sun_was_up: bool | None = None
         self.pv_check: dict[str, Any] | None = None
 
@@ -409,6 +415,7 @@ class SolarMindCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.sign_watch.reset()
         set_issue(self.hass, "grid_sign", False)
         self.prices._last_refresh = 0.0
+        self.prices._provisional = None
 
     # ------------------------------------------------------------- measuring
 
@@ -528,6 +535,9 @@ class SolarMindCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             result = allocate(site, order, states, self.runtimes)
             for dec in result.decisions:
                 self.planning.label(dec, now)
+                cfg = self.store.get_load(dec.load_id)
+                if site.vacation and dec.reason == R_NO_SURPLUS and cfg and cfg["type"] == LOAD_SWITCH and cfg.get("mode") == MODE_SOLAR_NIGHT:
+                    dec.reason = R_VACATION  # waiting for sun only: no night top-up while away
             by_id = {d.load_id: d for d in result.decisions}
             result_decisions = [by_id[cfg["id"]] for cfg in loads]
             base_w, surplus_w, headroom = result.base_w, result.surplus_w, result.grid_headroom_w
@@ -634,10 +644,11 @@ class SolarMindCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 if counters:
                     self.history.counters = {"ts": now, "values": counters}
             # The house would use less than nothing: the grid sign (or the PV sensor) is wrong.
-            bat = sum(p for c, p in powers.items() if self.store.get_load(c) and self.store.get_load(c)["type"] == LOAD_BATTERY)
-            verdict = self.sign_watch.update(now, (pv or 0.0) + grid - bat)
-            if verdict is not None:
-                set_issue(self.hass, "grid_sign", verdict)
+            if pv is not None:
+                bat = sum(p for c, p in powers.items() if (cfg := self.store.get_load(c)) and cfg["type"] == LOAD_BATTERY)
+                verdict = self.sign_watch.update(now, pv + grid - bat)
+                if verdict is not None:
+                    set_issue(self.hass, "grid_sign", verdict)
         self.planning.learn(loads, self.runtimes, powers, dt_s, day_ended)
         self._track_forecast(stored, local, now, is_night)
         self._check_issues(now)
@@ -703,8 +714,13 @@ class SolarMindCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         self._notify(now, loads, settings)
         self._persist_runtime()
-        self.store.schedule_save(60)
-        if self.history.dirty or self.history.sample_dirty or self.history.removed_sample_days:
+        # Store.async_delay_save postpones a pending write when called again with a later
+        # time: schedule once per period, else nothing is written until Home Assistant stops.
+        if now >= self._next_store_save:
+            self._next_store_save = now + 60
+            self.store.schedule_save(60)
+        if (self.history.dirty or self.history.sample_dirty or self.history.removed_sample_days) and now >= self._next_hist_save:
+            self._next_hist_save = now + HISTORY_SAVE_DELAY
             self._save_history()
         self._notify_ws()
         return self.live

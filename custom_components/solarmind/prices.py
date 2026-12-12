@@ -28,6 +28,7 @@ from .tariff import (
     MonthPrice,
     PriceNow,
     fixed_prices,
+    month_days,
     month_key,
     month_price,
     nordpool_response,
@@ -69,6 +70,7 @@ class PriceEngine:
         self.months: dict[str, dict[str, Any]] = {}  # month -> MonthPrice dict + "final"
         self._fetched: dict[str, float] = {}  # day -> ts of a successful complete fetch
         self._failed: dict[str, float] = {}  # day -> ts of the last failed fetch
+        self._empty: set[str] = set()  # days Nord Pool answered without (enough) prices
         self._last_refresh = 0.0
         self._refreshing = False
         self.last_error: str | None = None
@@ -112,8 +114,8 @@ class PriceEngine:
                                     source="spot_quarter")
             else:
                 mp = self._provisional
-                if mp is None or mp.month != month_key(local) or mp.import_price is None:
-                    mp = self.month(settings, month_key(local), None)
+                if mp is None or mp.month != month_key(local):
+                    mp = self._provisional = self.month(settings, month_key(local), None)
                 if mp.import_price is not None:
                     return PriceNow(mp.import_price, mp.export_price or 0.0, spot=spot, final=False, source="spot_month")
         imp, exp = fixed_prices(settings, local)
@@ -171,7 +173,10 @@ class PriceEngine:
             mode = settings.get("price_mode") or PRICE_FIXED
             if mode == PRICE_ENTITY:
                 self._read_entity_forecast(settings, local)
-            needs_spot = mode == PRICE_SPOT or settings.get("spot_entity") or settings.get("spot_nordpool_entry")
+            # Also without spot pricing: with Nord Pool installed the prices feed the tariff comparison.
+            needs_spot = mode == PRICE_SPOT or (
+                settings.get("spot_entity") if settings.get("spot_source") == "entity" else self._nordpool_entry(settings) is not None
+            )
             if needs_spot:
                 if settings.get("spot_source", "nordpool") == "entity":
                     self._read_spot_entity(settings, local)
@@ -203,10 +208,24 @@ class PriceEngine:
         has_days = any(k.startswith(prev + "-") for k in history.days)
         if has_days and (force or not self.months.get(prev, {}).get("final")):
             pm = self.month(settings, prev, history)
-            if pm.import_price is not None and (pm.complete or local.day > FINALIZE_AFTER_DAYS):
+            expected = month_days(prev) * 96
+            fetching = settings.get("spot_source", "nordpool") != "entity" and not self._month_fetched(prev)
+            # Final when complete; a few days into the month also when (nearly) complete or
+            # when nothing more can be fetched (a price sensor only gives today and tomorrow).
+            late = local.day > FINALIZE_AFTER_DAYS and (pm.quarters >= 0.9 * expected or not fetching)
+            if pm.import_price is not None and (pm.complete or late):
                 history.reprice_month(prev, pm.import_price, pm.export_price or 0.0, final=True)
                 self.months[prev] = {**pm.to_dict(), "final": True}
                 _LOGGER.info("SolarMind: %s priced at %.4f / %.4f per kWh (final)", prev, pm.import_price, pm.export_price or 0)
+
+    def _month_fetched(self, mk: str) -> bool:
+        """Every day of the month was fetched (or tried and found empty)."""
+        y, m = (int(p) for p in mk.split("-"))
+        for d in range(1, month_days(mk) + 1):
+            key = date(y, m, d).isoformat()
+            if key not in self._fetched and key not in self._empty:
+                return False
+        return True
 
     def reprice(self, settings: dict[str, Any], mk: str, history: Any) -> MonthPrice | None:
         """Price one month again from the stored spot prices (after a formula change)."""
@@ -249,7 +268,7 @@ class PriceEngine:
         entries = self.hass.config_entries.async_entries("nordpool")
         wanted = settings.get("spot_nordpool_entry")
         for entry in entries:
-            if (wanted is None or entry.entry_id == wanted) and entry.state is ConfigEntryState.LOADED:
+            if (not wanted or entry.entry_id == wanted) and entry.state is ConfigEntryState.LOADED:
                 return entry
         return None
 
@@ -303,8 +322,10 @@ class PriceEngine:
             periods = nordpool_response(resp or {}, area)
             if periods:
                 self.spot.update(to_quarters(periods, scale))
-                if len(periods) >= 23:
-                    self._fetched[key] = now
                 self.last_error = None
+            if len(periods) >= 23:
+                self._fetched[key] = now
             else:
                 self._failed[key] = now
+                if day < today:
+                    self._empty.add(key)
