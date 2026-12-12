@@ -5,7 +5,7 @@ import { tokens } from "../../styles/tokens";
 import type { Hass } from "../../types";
 import "./sm-toggle";
 
-export type FieldKind = "number" | "text" | "bool" | "entity" | "select" | "time" | "multi";
+export type FieldKind = "number" | "text" | "bool" | "entity" | "select" | "time" | "multi" | "date";
 
 export interface FieldSpec {
   key: string;
@@ -123,6 +123,10 @@ export class SmForm extends LitElement {
       case "time":
         return html`<label class="field">${label}
           <input type="time" .value=${v ?? ""} @change=${(e: Event) => this._emit(f.key, (e.target as HTMLInputElement).value)} /></label>`;
+      case "date":
+        return html`<label class="field">${label}
+          <input type="date" .value=${v ?? ""} @change=${(e: Event) => this._emit(f.key, (e.target as HTMLInputElement).value || null)} />
+          ${f.helper ? html`<span class="help">${f.helper}</span>` : nothing}</label>`;
       default:
         return html`<label class="field">${label}
           <input type="text" .value=${v ?? ""} @change=${(e: Event) => this._emit(f.key, (e.target as HTMLInputElement).value)} />

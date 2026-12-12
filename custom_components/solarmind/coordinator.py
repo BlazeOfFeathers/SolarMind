@@ -695,6 +695,7 @@ class SolarMindCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "pv_check": self.pv_check,
                 "peak_withheld_w": round(self._withheld_w),
                 "capacity_month_eur": round(capacity_cost(self.peak.month_peak_w, stored), 2),
+                "backfill": self.backfill_info or None,
             },
             "loads": loads_live,
             "order": [cfg["id"] for cfg in loads],

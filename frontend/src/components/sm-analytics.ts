@@ -1,8 +1,8 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import { getAnalytics } from "../api";
+import { download, exportCsv, getAnalytics, simulate } from "../api";
 import { t } from "../i18n";
-import { cardStyles, fmtDur, fmtEur, fmtKwh, fmtPct, fmtW, tokens } from "../styles/tokens";
+import { cardStyles, currencySymbol, fmtDur, fmtEur, fmtKwh, fmtNum, fmtPct, fmtW, panelLocale, tokens } from "../styles/tokens";
 import type { Hass, Load } from "../types";
 import { LOAD_COLORS, defaultIcon, reasonTone } from "./common";
 import type { Bar, BandSeg, Panel, Series } from "./sm-chart";
@@ -48,6 +48,11 @@ export class SmAnalytics extends LitElement {
   @state() private _range: Range = "today";
   @state() private _data: any = null;
   @state() private _loading = false;
+  @state() private _sim: any = null;
+  @state() private _simBusy = false;
+  @state() private _simImport: number | null = null;
+  @state() private _simExport: number | null = null;
+  @state() private _showYears = false;
   private _loadedFor = "";
 
   static styles = [
@@ -71,6 +76,16 @@ export class SmAnalytics extends LitElement {
       .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 8px; }
       .empty { padding: 32px 16px; text-align: center; color: var(--secondary-text-color); }
       .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 16px; }
+      .note { font-size: 12px; color: var(--secondary-text-color); padding: 0 16px 12px; }
+      .scroll { overflow-x: auto; }
+      .progress { height: 10px; border-radius: 5px; background: var(--sm-fill-strong); overflow: hidden; margin: 4px 16px 8px; }
+      .progress > div { height: 100%; background: var(--sm-solar); }
+      .pb { padding: 0 16px 16px; font-size: 14px; line-height: 1.6; }
+      .simform { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; padding: 0 16px 12px; }
+      .simform label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--secondary-text-color); }
+      .simform input { font: inherit; width: 120px; height: 40px; padding: 0 10px; border-radius: var(--sm-radius-sm); border: 1px solid var(--sm-border-strong); background: var(--sm-surface); color: var(--primary-text-color); }
+      tr.best td { font-weight: 500; }
+      td.prov { color: var(--secondary-text-color); }
     `,
   ];
 
@@ -215,7 +230,15 @@ export class SmAnalytics extends LitElement {
           : nothing}`;
     }
     const h = sum.house;
+    const moneyNote = h.estimated ? t("a.money.estimated") : h.provisional ? t("a.money.provisional") : "";
     return html`<div class="tiles">
+        ${this._tile(fmtEur(h.solar_eur), t("a.solar_saving"))}
+        ${this._tile(fmtEur(h.import_eur), t("a.import_cost"))}
+        ${this._tile(fmtEur(h.export_eur), t("a.export_income"))}
+        ${this._tile(fmtEur(h.net_cost_eur), t("a.net_cost"))}
+      </div>
+      ${moneyNote ? html`<div class="note">${moneyNote}</div>` : nothing}
+      <div class="tiles">
         ${this._tile(fmtKwh(h.pv_kwh, 1), t("a.pv"))}
         ${this._tile(fmtPct(h.self_consumption), t("a.self_consumption"))}
         ${this._tile(fmtPct(h.self_sufficiency), t("a.self_sufficiency"))}
@@ -284,6 +307,97 @@ export class SmAnalytics extends LitElement {
       <div class="card-body"><sm-bars .bars=${bars} unit="W" .limit=${lim}></sm-bars></div></div>`;
   }
 
+  /** Savings for good: month, year, total and the payback of the installation. */
+  private _savings() {
+    if (this.loadId) return nothing;
+    const sv = this._data?.savings;
+    if (!sv || sv.total_eur == null) return nothing;
+    const pb = sv.payback;
+    const eta = pb?.eta_days != null ? new Date(Date.now() + pb.eta_days * 86400000) : null;
+    return html`<div class="card"><div class="card-head"><h2>${t("a.savings")}</h2></div>
+      <div class="tiles">
+        ${this._tile(fmtEur(sv.month_eur), t("a.savings.month"))}
+        ${this._tile(fmtEur(sv.year_eur), t("a.savings.year"))}
+        ${this._tile(fmtEur(sv.total_eur, 0), t("a.savings.total"))}
+        ${sv.peak_saving_eur ? this._tile(fmtEur(sv.peak_saving_eur), t("a.savings.peak")) : nothing}
+      </div>
+      ${sv.offset_eur ? html`<div class="note">${t("a.savings.offset").replace("{eur}", fmtEur(sv.offset_eur, 0))}</div>` : nothing}
+      ${pb
+        ? html`<div class="progress"><div style="width:${Math.min(100, pb.progress * 100)}%"></div></div>
+          <div class="pb">${pb.paid_back
+            ? t("a.payback.done")
+            : html`${t("a.payback.progress").replace("{pct}", fmtNum(pb.progress * 100)).replace("{cost}", fmtEur(pb.cost_eur, 0))}
+              ${pb.per_year_eur != null ? html`<br />${t("a.payback.rate").replace("{eur}", fmtEur(pb.per_year_eur, 0))}` : nothing}
+              ${eta ? html`<br />${t("a.payback.eta").replace("{date}", eta.toLocaleDateString(panelLocale(), { month: "long", year: "numeric" }))}` : nothing}`}</div>`
+        : nothing}
+    </div>`;
+  }
+
+  /** Energy and money per month (or year), with the capacity tariff; CSV export. */
+  private _periods() {
+    if (this.loadId) return nothing;
+    const p = this._data?.periods;
+    if (!p || !p.months?.length) return nothing;
+    const rows: any[] = this._showYears ? [...p.years].reverse() : [...p.months].reverse();
+    const cap = rows.some((r) => r.capacity_eur);
+    const toggle = [{ value: "m", label: t("a.periods.months") }, { value: "y", label: t("a.periods.years") }];
+    return html`<div class="card"><div class="card-head"><h2>${t("a.periods")}</h2>
+        <sm-segmented size="sm" .options=${toggle} .value=${this._showYears ? "y" : "m"}
+          @value-changed=${(e: CustomEvent) => (this._showYears = e.detail.value === "y")}></sm-segmented>
+        <button class="text" @click=${async () => { const r = await exportCsv(this.hass); download(r.filename, r.csv); }}>${t("a.csv")}</button></div>
+      <div class="scroll"><table>
+        <tr><th>${this._showYears ? t("a.year") : t("a.month")}</th><th class="num">${t("a.pv")}</th><th class="num">${t("a.import")}</th>
+          <th class="num">${t("a.export")}</th><th class="num">${t("a.import_cost")}</th><th class="num">${t("a.export_income")}</th>
+          ${cap ? html`<th class="num">${t("a.capacity")}</th>` : nothing}<th class="num">${t("a.solar_saving")}</th></tr>
+        ${rows.map((r) => html`<tr>
+          <td class=${r.final === false ? "prov" : ""}>${r.month ?? r.year}${r.final === false ? " *" : ""}${r.estimated ? " ~" : ""}</td>
+          <td class="num">${fmtKwh(r.pv_kwh, 0)}</td><td class="num">${fmtKwh(r.import_kwh, 0)}</td><td class="num">${fmtKwh(r.export_kwh, 0)}</td>
+          <td class="num">${fmtEur(r.import_eur)}</td><td class="num">${fmtEur(r.export_eur)}</td>
+          ${cap ? html`<td class="num">${fmtEur(r.capacity_eur)}</td>` : nothing}<td class="num">${fmtEur(r.solar_eur)}</td></tr>`)}
+      </table></div>
+      <div class="note">* ${t("a.money.provisional_short")} · ~ ${t("a.money.estimated_short")}</div>
+    </div>`;
+  }
+
+  /** The recorded energy of this range (last 14 days at most) under other tariffs. */
+  private _simulation() {
+    if (this.loadId) return nothing;
+    const sim = this._sim;
+    const names = ["current", "fixed", "dynamic", "monthly"];
+    const sc = sim?.scenarios ?? {};
+    const best = Object.entries(sc).sort((a: any, b: any) => a[1].net_eur - b[1].net_eur)[0]?.[0];
+    return html`<div class="card"><div class="card-head"><h2>${t("a.sim")}</h2></div>
+      <div class="note">${t("a.sim.desc")}</div>
+      <div class="simform">
+        <label>${t("a.sim.fixed_import")} (${currencySymbol()}/kWh)<input type="number" step="0.01" .value=${this._simImport ?? ""}
+          @change=${(e: Event) => (this._simImport = (e.target as HTMLInputElement).value === "" ? null : Number((e.target as HTMLInputElement).value))} /></label>
+        <label>${t("a.sim.fixed_export")} (${currencySymbol()}/kWh)<input type="number" step="0.01" .value=${this._simExport ?? ""}
+          @change=${(e: Event) => (this._simExport = (e.target as HTMLInputElement).value === "" ? null : Number((e.target as HTMLInputElement).value))} /></label>
+        <button class="text" ?disabled=${this._simBusy} @click=${this._runSim}>${this._simBusy ? "…" : t("a.sim.run")}</button>
+      </div>
+      ${sim
+        ? html`<table>
+            <tr><th>${t("a.sim.tariff")}</th><th class="num">${t("a.import_cost")}</th><th class="num">${t("a.export_income")}</th><th class="num">${t("a.net_cost")}</th></tr>
+            ${names.filter((n) => sc[n]).map((n) => html`<tr class=${n === best ? "best" : ""}><td>${t(`a.sim.${n}`)}</td>
+              <td class="num">${fmtEur(sc[n].import_eur)}</td><td class="num">${fmtEur(sc[n].export_eur)}</td><td class="num">${fmtEur(sc[n].net_eur)}</td></tr>`)}
+          </table>
+          <div class="note">${t("a.sim.energy").replace("{imp}", fmtNum(sim.energy.import_kwh)).replace("{exp}", fmtNum(sim.energy.export_kwh))
+            .replace("{from}", new Date(sim.start * 1000).toLocaleDateString(panelLocale())).replace("{to}", new Date(sim.end * 1000).toLocaleDateString(panelLocale()))}
+            ${Object.values(sc).some((v: any) => v.missing_minutes) ? html`<br />${t("a.sim.missing")}` : nothing}</div>`
+        : nothing}
+    </div>`;
+  }
+
+  private _runSim = async () => {
+    this._simBusy = true;
+    try {
+      const [s, e] = rangeBounds(this._range);
+      this._sim = await simulate(this.hass, s, e, this._simImport ?? undefined, this._simExport ?? undefined);
+    } finally {
+      this._simBusy = false;
+    }
+  };
+
   private _sessions() {
     const load = this.loadId ? this.loads.find((l) => l.id === this.loadId) : null;
     if (!load || load.type !== "ev") return nothing;
@@ -316,9 +430,12 @@ export class SmAnalytics extends LitElement {
       </div>
       <sm-plan .hass=${this.hass} .loads=${this.loads} .loadId=${this.loadId}></sm-plan>
       <div class="card"><div class="card-head"><h2>${t("a.summary")}</h2>${this._loading ? html`<span class="meta">…</span>` : nothing}</div>${this._summary()}</div>
+      ${this._savings()}
       <div class="card"><div class="card-head"><h2>${t("a.timeline")}</h2></div><div class="card-body">${this._history()}</div></div>
       ${this._sessions()}
       <div class="two">${this._daily()}${this._rhythm()}${this._quarters()}</div>
+      ${this._periods()}
+      ${this._simulation()}
     `;
   }
 }

@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { reorderLoads } from "../api";
 import { t } from "../i18n";
-import { cardStyles, fmtW, tokens } from "../styles/tokens";
+import { cardStyles, fmtEur, fmtPrice, fmtW, tokens } from "../styles/tokens";
 import type { Hass, Live, Load } from "../types";
 import { defaultIcon } from "./common";
 import "./sm-load-card";
@@ -97,6 +97,10 @@ export class SmDashboard extends LitElement {
       <span class="pill"><ha-icon icon="mdi:calendar-month"></ha-icon>${t("site.month_peak")} <b>${fmtW(s.month_peak_w)}</b></span>
       ${s.forecast?.ev_first ? html`<span class="pill"><ha-icon class="solar" icon="mdi:car-electric"></ha-icon>${t("site.ev_first")}</span>` : nothing}
       ${s.in_night ? html`<span class="pill"><ha-icon icon="mdi:weather-night"></ha-icon>${t("site.night")}</span>` : nothing}
+      ${s.price ? html`<span class="pill"><ha-icon icon="mdi:cash"></ha-icon>${t("site.price")} <b>${fmtPrice(s.price.import)}</b></span>` : nothing}
+      ${s.money_today?.solar_eur != null ? html`<span class="pill"><ha-icon class="solar" icon="mdi:piggy-bank-outline"></ha-icon>${t("site.saved_today")} <b>${fmtEur(s.money_today.solar_eur)}</b></span>` : nothing}
+      ${s.cheap ? html`<span class="pill"><ha-icon class="solar" icon="mdi:cash-minus"></ha-icon>${t("site.cheap")}</span>` : nothing}
+      ${s.vacation ? html`<span class="pill"><ha-icon icon="mdi:palm-tree"></ha-icon>${t("site.vacation")}</span>` : nothing}
     </div>`;
   }
 

@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { getAnalytics, getConfig, reorderLoads, saveLoad, setEvMinPower, setMode, subscribeLive } from "./api";
 import { setLanguage, t } from "./i18n";
-import { cardStyles, tokens } from "./styles/tokens";
+import { cardStyles, setCurrency, tokens } from "./styles/tokens";
 import type { ConfigPayload, Hass, Live, Mode } from "./types";
 import type { FieldSpec } from "./components/shared/sm-form";
 import { defaultIcon, modeKey, modesFor } from "./components/common";
@@ -113,6 +113,7 @@ export class SolarMindPanel extends LitElement {
 
   private async _reload() {
     this._config = await getConfig(this.hass);
+    setCurrency(this._config.currency, this.hass.language);
     this._live = this._config.live;
   }
 

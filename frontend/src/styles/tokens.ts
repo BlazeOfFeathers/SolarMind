@@ -170,8 +170,33 @@ export const fmtClockIn = (s: number): string => {
   if (at.toDateString() === new Date().toDateString()) return hm;
   return `${at.toLocaleDateString([], { weekday: "short" })} ${hm}`;
 };
-export const fmtEur = (v: number | null | undefined): string =>
-  v === null || v === undefined ? "–" : `€ ${v.toFixed(2)}`;
+let CURRENCY = "EUR";
+let LOCALE = "nl-BE";
+/** Home Assistant's currency and the panel language, for money formatting. */
+export const setCurrency = (currency?: string | null, lang?: string) => {
+  if (currency) CURRENCY = currency;
+  if (lang) LOCALE = lang.toLowerCase().startsWith("en") ? "en-GB" : "nl-BE";
+};
+export const currencySymbol = (): string => {
+  try {
+    return new Intl.NumberFormat(LOCALE, { style: "currency", currency: CURRENCY }).formatToParts(0).find((p) => p.type === "currency")?.value ?? CURRENCY;
+  } catch {
+    return CURRENCY;
+  }
+};
+export const fmtEur = (v: number | null | undefined, digits = 2): string => {
+  if (v === null || v === undefined || Number.isNaN(v)) return "–";
+  try {
+    return new Intl.NumberFormat(LOCALE, { style: "currency", currency: CURRENCY, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+  } catch {
+    return `${CURRENCY} ${v.toFixed(digits)}`;
+  }
+};
+/** The locale of the panel language (dates and numbers). */
+export const panelLocale = (): string => LOCALE;
+export const fmtNum = (v: number, digits = 1): string => v.toLocaleString(LOCALE, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+/** A price per kWh: 4 decimals. */
+export const fmtPrice = (v: number | null | undefined): string => (v === null || v === undefined ? "–" : `${fmtEur(v, 4)}/kWh`);
 export const fmtSec = (s: number | null | undefined): string => {
   if (s === null || s === undefined) return "–";
   if (s >= 3600) return `${Math.round((s / 3600) * 10) / 10} u`;

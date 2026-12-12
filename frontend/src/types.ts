@@ -73,6 +73,7 @@ export interface Live {
 
 export interface ConfigPayload {
   version: string;
+  currency?: string;
   settings: Settings;
   loads: Load[];
   defaults: { load: Load; settings: Settings };
