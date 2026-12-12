@@ -13,7 +13,9 @@ grid power it should take in the present quarter.
    from the sun before its deadline.
 2. **Grid pass.** What is still missing is placed in the quarters where it is allowed
    (night window, before the departure), lowest import first and, at equal import, as
-   late as possible (so a sunnier day than forecast still helps). On/off loads take whole
+   late as possible (so a sunnier day than forecast still helps). When the price differs
+   per quarter (dynamic contract, day/night tariff) the cheapest quarters come first;
+   quarters whose price is not known yet come last. On/off loads take whole
    quarters at their power; a car or battery gets a level that keeps the quarter average
    as flat and as low as possible (water filling). With the peak guard planning on, no
    quarter goes over the peak limit unless the need cannot be met otherwise.
@@ -58,6 +60,7 @@ class Plan:
     import_w: list[float] = field(default_factory=list)
     limit_w: float | None = None
     loads: dict[str, dict[str, Any]] = field(default_factory=dict)
+    prices: list[float | None] | None = None  # import price per quarter (None: flat price)
 
     def index(self, now: float) -> int | None:
         if not self.slots:
@@ -88,6 +91,7 @@ class Plan:
             "solar_w": {k: r(v) for k, v in self.solar_w.items()},
             "grid_w": {k: r(v) for k, v in self.grid_w.items()},
             "loads": self.loads,
+            "prices": None if self.prices is None else [None if p is None else round(p, 4) for p in self.prices],
         }
 
 
@@ -102,17 +106,21 @@ def make_plan(
     loads: list[PlanLoad],
     limit_w: float | None = None,
     spread: bool = True,
+    prices: list[float | None] | None = None,
 ) -> Plan:
     """Plan from the quarter containing ``now``. ``pv_w`` and ``base_w`` hold one value per
     quarter; ``loads`` is in priority order. ``limit_w`` is the quarter peak limit (None: no
-    limit). ``spread`` off places grid energy as early as possible at full power."""
+    limit). ``spread`` off places grid energy as early as possible at full power. ``prices``
+    (import price per quarter, None where unknown) makes the cheapest quarters go first."""
     n = min(len(pv_w), len(base_w))
+    rank = _price_rank(prices, n)
     start = slot_start(now)
     slots = [start + i * SLOT_S for i in range(n)]
     hours = [SLOT_S / 3600.0] * n
     if n:
         hours[0] = max(0.0, start + SLOT_S - now) / 3600.0  # what is left of the present quarter
-    plan = Plan(created=now, slots=slots, pv_w=list(pv_w[:n]), base_w=list(base_w[:n]), limit_w=limit_w)
+    plan = Plan(created=now, slots=slots, pv_w=list(pv_w[:n]), base_w=list(base_w[:n]), limit_w=limit_w,
+                prices=None if prices is None else list(prices[:n]))
 
     remaining = {pl.id: max(0.0, pl.need_kwh) for pl in loads}
     for pl in loads:
@@ -159,9 +167,15 @@ def make_plan(
         if not allowed:
             continue
         if pl.kind == LOAD_SWITCH:
-            r = _place_blocks(pl, allowed, imp, hours, plan, r, limit, spread)
-        else:
+            r = _place_blocks(pl, allowed, imp, hours, plan, r, limit, spread, rank)
+        elif rank is None:
             r = _water_fill(pl, allowed, imp, hours, plan, r, limit, spread)
+        else:
+            # Cheapest price level first, a flat import level within each.
+            for level in sorted({rank[i] for i in allowed}):
+                if r <= 1e-6:
+                    break
+                r = _water_fill(pl, [i for i in allowed if rank[i] == level], imp, hours, plan, r, limit, spread)
         remaining[pl.id] = r
 
     plan.import_w = imp
@@ -185,14 +199,28 @@ def make_plan(
     return plan
 
 
+def _price_rank(prices: list[float | None] | None, n: int) -> list[float] | None:
+    """Price per quarter rounded to 0.1 ct; unknown prices rank after every known one."""
+    if not prices or all(p is None for p in prices[:n]):
+        return None
+    known = [p for p in prices[:n] if p is not None]
+    if max(known) - min(known) < 1e-4:
+        return None  # one price everywhere: nothing to choose
+    worst = max(known) + 1.0
+    vals = list(prices[:n]) + [None] * max(0, n - len(prices))
+    return [round(worst if p is None else p, 3) for p in vals]
+
+
 def _place_blocks(
-    pl: PlanLoad, allowed: list[int], imp: list[float], hours: list[float], plan: Plan, r: float, limit: float, spread: bool
+    pl: PlanLoad, allowed: list[int], imp: list[float], hours: list[float], plan: Plan, r: float, limit: float, spread: bool,
+    rank: list[float] | None = None,
 ) -> float:
     """Whole quarters at the load's power until the need is covered."""
+    price = (lambda i: rank[i]) if rank is not None else (lambda i: 0.0)
     if spread:
-        order = sorted(allowed, key=lambda i: (imp[i] + pl.power_w > limit, round(imp[i] / 100), -i))
+        order = sorted(allowed, key=lambda i: (imp[i] + pl.power_w > limit, price(i), round(imp[i] / 100), -i))
     else:
-        order = sorted(allowed)
+        order = sorted(allowed, key=lambda i: (price(i), i))
     for i in order:
         if r <= 1e-6:
             break

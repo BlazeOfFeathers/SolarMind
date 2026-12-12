@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "solarmind"
-VERSION = "0.2.8"
+VERSION = "0.3.0"
 
 PLATFORMS = ["sensor", "select", "switch", "binary_sensor"]
 
@@ -70,6 +70,8 @@ R_BAT_FULL = "battery_full"
 R_WAIT_SUN = "forecast_wait"  # EV minimum power waits for the forecast sun
 R_PLANNED = "planned"  # planner: grid energy planned in this quarter
 R_PLAN_WAIT = "plan_wait"  # planner: grid energy planned later
+R_CHEAP = "cheap_price"  # grid price at or below the threshold: run on the grid
+R_VACATION = "vacation"  # vacation: no grid top-up
 
 REASONS = [
     R_IDLE,
@@ -96,6 +98,8 @@ REASONS = [
     R_WAIT_SUN,
     R_PLANNED,
     R_PLAN_WAIT,
+    R_CHEAP,
+    R_VACATION,
 ]
 
 # Grid sensor sign conventions
@@ -138,15 +142,62 @@ DEFAULT_SETTINGS: dict = {
     # Off-peak / night window used by "solar + night" mode.
     "night_start": "22:00",
     "night_end": "07:00",
-    # Prices for savings estimates.
+    # Prices (tariff.py). fixed: the prices below | entity: from sensors | spot: market price + formula
+    "price_mode": "fixed",
     "price_import": 0.30,
     "price_export": 0.04,
+    "price_dual": False,  # fixed: separate low tariff (dual-rate meter)
+    "price_import_low": 0.25,
+    "price_export_low": 0.04,
+    "price_low_start": "22:00",
+    "price_low_end": "07:00",
+    "price_low_weekend": False,  # low tariff all weekend
+    "price_import_entity": None,
+    "price_export_entity": None,
+    "spot_source": "nordpool",  # nordpool (core integration) | entity (sensor with price attributes)
+    "spot_nordpool_entry": None,  # None: the first Nord Pool entry
+    "spot_nordpool_area": None,  # None: the entry's first area
+    "spot_entity": None,
+    "spot_unit": "auto",  # auto | mwh | kwh | ct_kwh
+    "spot_period": "month",  # month: monthly average (variable contract) | quarter: dynamic contract
+    "spot_import_factor": 1.0,
+    "spot_import_adder": 0.0,  # supplier mark-up per kWh (before VAT)
+    "spot_vat_pct": 0.0,
+    "spot_import_fixed": 0.0,  # grid fees and levies per kWh (VAT included)
+    "spot_import_weighting": "flat",  # flat | consumption
+    "spot_export_factor": 1.0,
+    "spot_export_adder": 0.0,
+    "spot_export_weighting": "solar",  # solar (weighted by your production) | flat
+    "spot_export_floor_zero": True,
+    # Capacity tariff and fixed costs
+    "capacity_price_kw_year": 0.0,  # per kW per year (0: no capacity tariff)
+    "capacity_min_kw": 2.5,
+    # Savings
+    "saving_offset": 0.0,  # saved before SolarMind recorded (e.g. since installation)
+    "install_cost": 0.0,
+    "install_date": None,  # "YYYY-MM-DD"
+    # Energy counters (optional): fill restart gaps and recompute days from the recorder
+    "grid_import_energy_entity": None,
+    "grid_export_energy_entity": None,
+    "pv_energy_entity": None,
+    "backfill_enabled": True,
+    # Cheap or negative prices: loads in a sun mode run on the grid
+    "negative_price_on": False,
+    "negative_price_threshold": 0.0,
+    # Planner: place grid energy in the cheapest quarters when prices vary
+    "plan_use_prices": True,
+    # Forecast: learn the factor from forecast vs. production
+    "forecast_factor_auto": False,
+    # Vacation: no grid top-up for boilers until the night before this date
+    "vacation_enabled": False,
+    "vacation_until": None,  # "YYYY-MM-DD"
     "voltage": 230,
     # Notifications (notify.* services, e.g. the Companion app)
     "notify_services": [],
     "notify_peak": True,
     "notify_ev": True,
     "notify_faults": True,
+    "notify_pv": True,  # production sensor stale or far below the forecast
 }
 
 DEFAULT_LOAD: dict = {

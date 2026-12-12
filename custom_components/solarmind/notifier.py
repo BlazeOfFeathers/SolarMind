@@ -19,6 +19,9 @@ _LOGGER = logging.getLogger(__name__)
 
 FAULT_DEBOUNCE_S = 300  # something must be unreachable this long before we tell you
 PEAK_REPEAT_S = 900  # at most one "peak" message per quarter hour (unless the list grows)
+PV_STALE_S = 1800  # the PV sensor silent this long while the sun is up
+PV_LOW_SHARE = 0.3  # a day below this share of its forecast ...
+PV_LOW_MIN_FORECAST = 3.0  # ... of at least this many kWh
 SKIP_REASONS = ("disabled",)
 
 # Texts (Dutch first: the panel's default language).
@@ -37,6 +40,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "fault_grid_ok": "De netmeter werkt weer.",
         "test_title": "SolarMind",
         "test": "Testmelding: meldingen werken.",
+        "pv_title": "Zonnepanelen",
+        "pv_stale": "De productiesensor geeft al {minutes} minuten geen nieuwe waarde terwijl de zon op is. Kijk je omvormer of zijn integratie na.",
+        "pv_ok": "De productiesensor werkt weer.",
+        "pv_low": "Vandaag maar {pv} geproduceerd, voorspeld was {forecast}. Kijk je omvormer na als het niet aan het weer lag.",
     },
     "en": {
         "peak_title": "Peak guard",
@@ -52,6 +59,10 @@ TEXTS: dict[str, dict[str, str]] = {
         "fault_grid_ok": "The grid meter works again.",
         "test_title": "SolarMind",
         "test": "Test notification: notifications work.",
+        "pv_title": "Solar panels",
+        "pv_stale": "The production sensor has not updated for {minutes} minutes while the sun is up. Check your inverter or its integration.",
+        "pv_ok": "The production sensor works again.",
+        "pv_low": "Only {pv} produced today, {forecast} was forecast. Check your inverter if it was not the weather.",
     },
 }
 
@@ -84,6 +95,8 @@ class NotificationTracker:
     car_state: dict[str, str | None] = field(default_factory=dict)
     down_since: dict[str, float] = field(default_factory=dict)  # load id / "grid" -> ts
     reported_down: set[str] = field(default_factory=set)
+    pv_stale_reported: bool = False
+    pv_checked_day: str = ""
     _primed: bool = False
 
     def _t(self, key: str, **kw: Any) -> str:
@@ -169,6 +182,24 @@ class NotificationTracker:
                     text = self._t("fault_grid_ok") if key == "grid" else self._t("fault_load_ok", name=names[key])
                     out.append(Message("fault", self._t("fault_title"), text, f"solarmind_fault_{key}"))
 
+        # --- solar production: silent sensor, or a day far below its forecast
+        if settings.get("notify_pv", True):
+            stale = site.get("pv_stale_s")
+            if stale is not None and stale >= PV_STALE_S and not self.pv_stale_reported:
+                self.pv_stale_reported = True
+                out.append(Message("pv", self._t("pv_title"), self._t("pv_stale", minutes=round(stale / 60)), "solarmind_pv"))
+            elif self.pv_stale_reported and (stale is None or stale < PV_STALE_S):
+                self.pv_stale_reported = False
+                out.append(Message("pv", self._t("pv_title"), self._t("pv_ok"), "solarmind_pv"))
+            chk = site.get("pv_check")
+            if chk and chk.get("day") != self.pv_checked_day:
+                self.pv_checked_day = chk["day"]
+                fc, pv = chk.get("forecast_kwh"), chk.get("pv_kwh")
+                if self._primed and fc and pv is not None and fc >= PV_LOW_MIN_FORECAST and pv < PV_LOW_SHARE * fc:
+                    kwh = lambda v: f"{v:.1f} kWh".replace(".", "," if self.lang == "nl" else ".")
+                    out.append(Message("pv", self._t("pv_title"), self._t("pv_low", pv=kwh(pv), forecast=kwh(fc)),
+                                       "solarmind_pv_day"))
+
         self._primed = True
         return out
 
@@ -195,5 +226,5 @@ async def async_send(hass: HomeAssistant, settings: dict[str, Any], messages: li
                 data["data"] = {"tag": msg.tag, "group": "solarmind"}
             try:
                 await hass.services.async_call("notify", service, data, blocking=False)
-            except Exception:  # noqa: BLE001 - never let a notification break the control loop
+            except Exception:
                 _LOGGER.exception("SolarMind: sending notification via notify.%s failed", service)

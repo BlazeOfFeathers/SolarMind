@@ -39,6 +39,7 @@ from ..const import (
     MODE_SOLAR_NIGHT,
     R_ALWAYS_ON,
     R_BAT_FULL,
+    R_CHEAP,
     R_DISABLED,
     R_HOLD_MIN_OFF,
     R_HOLD_MIN_ON,
@@ -132,6 +133,8 @@ class SiteState:
     ev_floor_paused: bool = False  # forecast: enough sun still coming, no grid top-up for the EV minimum
     # Planner: loads whose grid use the plan decides -> grid power planned for this quarter (W)
     plan_grid_w: dict[str, float] = field(default_factory=dict)
+    cheap_grid: bool = False  # grid price at or below the "cheap" threshold: sun modes run on the grid
+    vacation: bool = False  # no grid top-up for on/off loads (boilers)
 
 
 @dataclass
@@ -208,6 +211,11 @@ def _grid_need(cfg: dict[str, Any], st: LoadState, rt: LoadRuntime, site: SiteSt
         and site.now - rt.last_hot_ts >= cfg.get("legionella_interval_days", 7) * 86400
     ):
         return R_LEGIONELLA
+    ev_room = st.soc is None or st.charge_limit is None or st.soc < st.charge_limit
+    if site.cheap_grid and mode in (MODE_SOLAR, MODE_SOLAR_NIGHT) and (ev_room if is_ev else not rt.is_full):
+        return R_CHEAP
+    if site.vacation and not is_ev:
+        return None  # boilers: only sun (and legionella) while away
     planned = site.plan_grid_w.get(cfg["id"])
     if planned is not None:
         # The planner decides when this load uses the grid (it replaces the night fallback).
@@ -354,7 +362,9 @@ def _decide_battery_charge(
 
     grid_reason = None
     planned = site.plan_grid_w.get(lid)
-    if soc is not None and soc < target:
+    if site.cheap_grid and mode in (MODE_SELF, MODE_SOLAR, MODE_SOLAR_NIGHT) and soc is not None and soc < max_soc:
+        grid_reason = R_CHEAP
+    elif soc is not None and soc < target:
         if mode == MODE_ON:
             grid_reason = R_ALWAYS_ON
         elif planned is not None:
