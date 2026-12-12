@@ -100,6 +100,8 @@ class PlanningEngine:
         self.dirty = True  # rebuild on the next cycle
         self.info: dict[str, Any] = {}
         self.active = False  # planning switched on: the plan steers (else trial mode)
+        # slots -> import price per quarter (None: one price everywhere); set by the coordinator
+        self.price_source: Any = None
 
     # -------------------------------------------------------------- persist
 
@@ -217,6 +219,8 @@ class PlanningEngine:
             rt = runtimes.get(cfg["id"]) or LoadRuntime()
             kind = cfg["type"]
             if kind == LOAD_SWITCH:
+                if settings.get("_vacation"):
+                    continue  # away: boilers only get sun
                 need_t = boiler_need_from_temperature(cfg, st.temperature) if cfg.get("temperature_entity") else None
                 lr = self.learners.get(cfg["id"])
                 if need_t is not None:
@@ -325,11 +329,22 @@ class PlanningEngine:
         base, base_source = self._base_series(settings, slots, tz)
         windows = night_windows(local, settings.get("night_start", "22:00"), settings.get("night_end", "07:00"), horizon_h)
         loads = self._plan_loads(settings, local, order, states, runtimes, ev_capacity, forecast_tomorrow, horizon_h, windows, voltage)
+        prices = None
+        if settings.get("plan_use_prices", True) and self.price_source is not None:
+            try:
+                prices = self.price_source(slots)
+            except Exception:
+                _LOGGER.exception("SolarMind: reading quarter prices failed")
+        if prices is not None:
+            for pl in loads:
+                pl.grid_windows = []  # the price decides when, the deadline stays
         spread = bool(settings.get("plan_peak_spread", True))
-        self.plan = make_plan(now, pv, base, loads, limit_w=limit_w if spread else None, spread=spread)
+        self.plan = make_plan(now, pv, base, loads, limit_w=limit_w if spread else None, spread=spread, prices=prices)
         self.info = {
             "pv_source": pv_source,
             "base_source": base_source,
+            "prices": prices is not None,
+            "forecast_factor_pct": settings.get("forecast_factor_pct"),
             "nights": windows,
             "learned": {lid: lr.to_dict() for lid, lr in self.learners.items()},
         }

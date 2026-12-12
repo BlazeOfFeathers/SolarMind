@@ -70,7 +70,11 @@
           "self_consumption": "Covering the house",
           "reserve": "At reserve",
           "battery_full": "Battery full",
-          "forecast_wait": "Waiting for forecast sun"
+          "forecast_wait": "Waiting for forecast sun",
+          "planned": "Planned grid use",
+          "plan_wait": "Waiting for its planned time",
+          "cheap_price": "Cheap grid price",
+          "vacation": "Vacation"
         }
       },
       "time_to_full": {
@@ -78,6 +82,48 @@
       },
       "time_to_limit": {
         "name": "Time to charge limit"
+      },
+      "price_import": {
+        "name": "Import price"
+      },
+      "price_export": {
+        "name": "Export price"
+      },
+      "import_cost_today": {
+        "name": "Import cost today"
+      },
+      "export_income_today": {
+        "name": "Export income today"
+      },
+      "solar_saving_today": {
+        "name": "Solar saving today"
+      },
+      "solar_saving_month": {
+        "name": "Solar saving this month"
+      },
+      "solar_saving_year": {
+        "name": "Solar saving this year"
+      },
+      "solar_saving_total": {
+        "name": "Solar saving total"
+      },
+      "capacity_cost_month": {
+        "name": "Capacity tariff this month"
+      },
+      "payback": {
+        "name": "Payback progress"
+      },
+      "forecast_factor": {
+        "name": "Forecast factor"
+      },
+      "saving_today": {
+        "name": "Saving today"
+      },
+      "saving_year": {
+        "name": "Saving this year"
+      },
+      "solar_share_year": {
+        "name": "Solar share this year"
       }
     },
     "select": {
@@ -98,6 +144,12 @@
       },
       "load_enabled": {
         "name": "Managed"
+      },
+      "vacation": {
+        "name": "Vacation mode"
+      },
+      "cheap_price_control": {
+        "name": "Run on cheap prices"
       }
     },
     "binary_sensor": {
@@ -107,6 +159,20 @@
       "peak_guard_active": {
         "name": "Peak guard active"
       }
+    }
+  },
+  "issues": {
+    "missing_entity": {
+      "title": "SolarMind: {entity} does not exist",
+      "description": "SolarMind is set to use **{entity}** ({where}, setting `{setting}`), but Home Assistant does not know this entity (anymore). Pick another one in the SolarMind panel, or set it up again in its integration. This message disappears by itself once the entity is back."
+    },
+    "grid_sign": {
+      "title": "SolarMind: grid meter sign looks inverted",
+      "description": "For more than 15 minutes the house would have used less than nothing (production + grid < 0). Most likely the sign of the grid sensor is the wrong way round (import should be positive), or the PV sensor reports too much. Check **Settings > Grid meter** in the SolarMind panel. This message disappears by itself after an hour of sensible values or when you change the settings."
+    },
+    "price_source": {
+      "title": "SolarMind: spot prices cannot be read",
+      "description": "The price mode is set to spot prices, but SolarMind cannot read them: the Nord Pool integration is missing or not loaded, or the price sensor does not exist. Until this is fixed SolarMind falls back to the fixed prices. Set up the Nord Pool integration or choose another price source in **Settings > Prices**."
     }
   }
 }

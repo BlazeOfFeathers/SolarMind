@@ -21,8 +21,10 @@ from .const import (
     REASONS,
     VERSION,
 )
-from .history import day_key, rhythm, summarize
+from .history import day_key, days_csv, periods, rhythm, summarize
 from .logbuffer import async_get_log_buffer
+from .simulate import simulate
+from .tariff import PRICE_FIXED, PRICE_SPOT, SPOT_MONTH, SPOT_QUARTER
 
 
 def _coord(hass: HomeAssistant):
@@ -36,6 +38,7 @@ def _not_ready(connection, msg) -> None:
 def _config_payload(coordinator) -> dict[str, Any]:
     return {
         "version": VERSION,
+        "currency": coordinator.hass.config.currency,
         "settings": coordinator.store.settings,
         "loads": coordinator.store.loads,
         "defaults": {"load": DEFAULT_LOAD, "settings": DEFAULT_SETTINGS},
@@ -85,6 +88,7 @@ async def ws_settings_save(hass: HomeAssistant, connection, msg) -> None:
     if coordinator is None:
         return _not_ready(connection, msg)
     settings = await coordinator.store.async_update_settings(msg["settings"])
+    coordinator.settings_changed()
     await coordinator.async_request_refresh()
     connection.send_result(msg["id"], {"settings": settings})
 
@@ -234,6 +238,9 @@ def ws_analytics(hass: HomeAssistant, connection, msg) -> None:
         "timeline": hist.timeline(tl_start, end_ts, load_id),
         "days": days,
         "summary": summarize(days, settings.get("price_import", 0.3), settings.get("price_export", 0.04)),
+        "periods": periods(hist.months, settings),
+        "savings": coordinator.savings,
+        "currency": hass.config.currency,
         "quarters": hist.quarter_rows(sk, ek),
         "sessions": [s for s in hist.load_sessions(load_id) if (s.get("end") or end_ts) >= start_ts and s["start"] <= end_ts],
         "rhythm": {},
@@ -267,6 +274,140 @@ def ws_plan(hass: HomeAssistant, connection, msg) -> None:
             "measured": hist.quarter_actuals(day_start, now.timestamp()),
         },
     )
+
+
+# ------------------------------------------------------------------ prices
+
+
+@websocket_api.websocket_command({vol.Required("type"): "solarmind/prices"})
+@websocket_api.require_admin
+@callback
+def ws_prices(hass: HomeAssistant, connection, msg) -> None:
+    """Price now, this month's (provisional) average, the spot prices of today and tomorrow."""
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    info = coordinator.prices.info(coordinator.store.settings, dt_util.now(), coordinator.history)
+    info["nordpool"] = [
+        {"entry_id": e.entry_id, "title": e.title, "areas": e.data.get("areas", []), "loaded": e.state.value == "loaded"}
+        for e in hass.config_entries.async_entries("nordpool")
+    ]
+    connection.send_result(msg["id"], info)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "solarmind/prices/refresh", vol.Optional("force", default=False): bool})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_prices_refresh(hass: HomeAssistant, connection, msg) -> None:
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    await coordinator.prices.async_refresh(coordinator.store.settings, coordinator.history, force=msg["force"])
+    info = coordinator.prices.info(coordinator.store.settings, dt_util.now(), coordinator.history)
+    connection.send_result(msg["id"], info)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "solarmind/prices/reprice", vol.Required("month"): vol.Match(r"^\d{4}-\d{2}$")}
+)
+@websocket_api.require_admin
+@callback
+def ws_prices_reprice(hass: HomeAssistant, connection, msg) -> None:
+    """Price a month again from the stored spot prices (after changing the formula)."""
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    settings = coordinator.store.settings
+    if settings.get("price_mode") != PRICE_SPOT or settings.get("spot_period", SPOT_MONTH) != SPOT_MONTH:
+        connection.send_error(msg["id"], "not_monthly", "Only months priced at a monthly average can be priced again")
+        return
+    mp = coordinator.prices.reprice(settings, msg["month"], coordinator.history)
+    if mp is None:
+        connection.send_error(msg["id"], "no_prices", "No spot prices stored for this month")
+        return
+    coordinator.hass.async_create_task(coordinator.async_request_refresh())
+    connection.send_result(msg["id"], mp.to_dict())
+
+
+# ------------------------------------------------------------------ history tools
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "solarmind/history/export", vol.Optional("start"): str, vol.Optional("end"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_history_export(hass: HomeAssistant, connection, msg) -> None:
+    """Daily totals as CSV (``start``/``end`` as YYYY-MM-DD, default everything)."""
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    settings = coordinator.store.settings
+    days = coordinator.history.day_totals(msg.get("start") or "0000", msg.get("end") or "9999")
+    csv = days_csv(days, coordinator.store.loads, settings.get("price_import", 0.3), settings.get("price_export", 0.04))
+    connection.send_result(msg["id"], {"csv": csv, "filename": f"solarmind-{dt_util.now().strftime('%Y%m%d')}.csv"})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "solarmind/history/recompute_day", vol.Required("day"): vol.Match(r"^\d{4}-\d{2}-\d{2}$")}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_history_recompute(hass: HomeAssistant, connection, msg) -> None:
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    result = await coordinator.async_recompute_day(msg["day"])
+    if result is None:
+        connection.send_error(msg["id"], "no_statistics", "The recorder has no statistics for this day")
+        return
+    connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "solarmind/history/clear_day", vol.Required("day"): vol.Match(r"^\d{4}-\d{2}-\d{2}$")}
+)
+@websocket_api.require_admin
+@callback
+def ws_history_clear(hass: HomeAssistant, connection, msg) -> None:
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    connection.send_result(msg["id"], {"cleared": coordinator.clear_day(msg["day"])})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "solarmind/simulate",
+        vol.Optional("start"): vol.Coerce(float),
+        vol.Optional("end"): vol.Coerce(float),
+        vol.Optional("fixed_import"): vol.Coerce(float),
+        vol.Optional("fixed_export"): vol.Coerce(float),
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_simulate(hass: HomeAssistant, connection, msg) -> None:
+    """The recorded energy (last 14 days at most) priced under other tariffs."""
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    now = dt_util.now().timestamp()
+    end = min(msg.get("end") or now, now)
+    start = max(msg.get("start") or end - 7 * 86400, end - 14 * 86400)
+    settings = dict(coordinator.store.settings)
+    fixed = {**settings, "price_mode": PRICE_FIXED, "price_dual": False,
+             "price_import": msg.get("fixed_import", settings.get("price_import", 0.3)),
+             "price_export": msg.get("fixed_export", settings.get("price_export", 0.04))}
+    scenarios = {"current": settings, "fixed": fixed}
+    if coordinator.prices.spot:
+        scenarios["dynamic"] = {**settings, "price_mode": PRICE_SPOT, "spot_period": SPOT_QUARTER}
+        scenarios["monthly"] = {**settings, "price_mode": PRICE_SPOT, "spot_period": SPOT_MONTH}
+    if settings.get("price_mode") == "entity":
+        scenarios.pop("current")  # a price sensor's past values are not kept: use the booked money instead
+    result = simulate(coordinator.history.samples, coordinator.prices.spot, scenarios, start, end, dt_util.get_default_time_zone())
+    result.update(start=start, end=end, currency=hass.config.currency)
+    connection.send_result(msg["id"], result)
 
 
 def _logs_payload(hass: HomeAssistant) -> dict[str, Any]:
@@ -316,6 +457,13 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
         ws_logs,
         ws_logs_clear,
         ws_logs_verbose,
+        ws_prices,
+        ws_prices_refresh,
+        ws_prices_reprice,
+        ws_history_export,
+        ws_history_recompute,
+        ws_history_clear,
+        ws_simulate,
     ):
         websocket_api.async_register_command(hass, handler)
     data["ws_registered"] = True

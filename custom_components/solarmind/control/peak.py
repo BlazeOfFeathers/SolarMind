@@ -30,10 +30,19 @@ class PeakTracker:
     month_peak_w: float = 0.0
     month_peak_ts: float = 0.0
     finished_quarters: list[tuple[float, float]] = field(default_factory=list)  # (start_ts, avg_w), not persisted
+    # Estimate of the import without the peak guard: import + power it held back (W).
+    unguarded_wh: float = 0.0
+    last_withheld_w: float = 0.0
+    finished_unguarded: list[tuple[float, float]] = field(default_factory=list)  # (start_ts, avg_w)
 
-    def update(self, now: float, import_w: float, month_key: str) -> None:
-        """Integrate import power (W, >= 0) up to ``now``."""
+    def update(self, now: float, import_w: float, month_key: str, withheld_w: float = 0.0) -> None:
+        """Integrate import power (W, >= 0) up to ``now``.
+
+        ``withheld_w`` is what the peak guard held back right now (switched off or turned
+        down): it feeds the estimate of the peak without the guard.
+        """
         import_w = max(0.0, import_w)
+        withheld_w = max(0.0, withheld_w)
         if month_key != self.month_key:
             self.month_key = month_key
             self.month_peak_w = 0.0
@@ -43,25 +52,32 @@ class PeakTracker:
             self.last_ts = now
             self.quarter_start_ts = q
             self.last_import_w = import_w
+            self.last_withheld_w = withheld_w
             return
         if q != self.quarter_start_ts:
             # Close the previous quarter, counting the part up to its end.
             end = self.quarter_start_ts + QUARTER_S
             if self.last_ts < end:
-                self.quarter_energy_wh += self.last_import_w * (min(end, now) - self.last_ts) / 3600
+                part = (min(end, now) - self.last_ts) / 3600
+                self.quarter_energy_wh += self.last_import_w * part
+                self.unguarded_wh += (self.last_import_w + self.last_withheld_w) * part
             avg = self.quarter_energy_wh * 3600 / QUARTER_S
             self.finished_quarters.append((self.quarter_start_ts, avg))
+            self.finished_unguarded.append((self.quarter_start_ts, max(avg, self.unguarded_wh * 3600 / QUARTER_S)))
             if avg > self.month_peak_w:
                 self.month_peak_w = avg
                 self.month_peak_ts = self.quarter_start_ts
             self.quarter_start_ts = q
             self.quarter_energy_wh = 0.0
+            self.unguarded_wh = 0.0
             self.last_ts = q
         dt = max(0.0, now - self.last_ts)
         # Hold the previous sample (sensors report stepwise).
         self.quarter_energy_wh += self.last_import_w * dt / 3600
+        self.unguarded_wh += (self.last_import_w + self.last_withheld_w) * dt / 3600
         self.last_ts = now
         self.last_import_w = import_w
+        self.last_withheld_w = withheld_w
 
     def elapsed_s(self, now: float) -> float:
         return max(0.0, now - self.quarter_start_ts)
@@ -92,6 +108,10 @@ class PeakTracker:
         done, self.finished_quarters = self.finished_quarters, []
         return done
 
+    def pop_unguarded(self) -> list[tuple[float, float]]:
+        done, self.finished_unguarded = self.finished_unguarded, []
+        return done
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "quarter_start_ts": self.quarter_start_ts,
@@ -120,6 +140,7 @@ class PeakTracker:
         if q != self.quarter_start_ts:
             self.quarter_start_ts = q
             self.quarter_energy_wh = 0.0
+            self.unguarded_wh = 0.0
         self.last_ts = now
         self.last_import_w = max(0.0, import_w)
 

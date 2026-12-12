@@ -70,7 +70,11 @@
           "self_consumption": "Dekt het huis",
           "reserve": "Reserve bereikt",
           "battery_full": "Batterij vol",
-          "forecast_wait": "Wacht op voorspelde zon"
+          "forecast_wait": "Wacht op voorspelde zon",
+          "planned": "Gepland netverbruik",
+          "plan_wait": "Wacht op gepland moment",
+          "cheap_price": "Goedkope netprijs",
+          "vacation": "Vakantie"
         }
       },
       "time_to_full": {
@@ -78,6 +82,48 @@
       },
       "time_to_limit": {
         "name": "Tijd tot laadlimiet"
+      },
+      "price_import": {
+        "name": "Afnameprijs"
+      },
+      "price_export": {
+        "name": "Injectieprijs"
+      },
+      "import_cost_today": {
+        "name": "Afnamekost vandaag"
+      },
+      "export_income_today": {
+        "name": "Injectie-opbrengst vandaag"
+      },
+      "solar_saving_today": {
+        "name": "Zonbesparing vandaag"
+      },
+      "solar_saving_month": {
+        "name": "Zonbesparing deze maand"
+      },
+      "solar_saving_year": {
+        "name": "Zonbesparing dit jaar"
+      },
+      "solar_saving_total": {
+        "name": "Zonbesparing totaal"
+      },
+      "capacity_cost_month": {
+        "name": "Capaciteitstarief deze maand"
+      },
+      "payback": {
+        "name": "Terugverdiend"
+      },
+      "forecast_factor": {
+        "name": "Voorspellingsfactor"
+      },
+      "saving_today": {
+        "name": "Besparing vandaag"
+      },
+      "saving_year": {
+        "name": "Besparing dit jaar"
+      },
+      "solar_share_year": {
+        "name": "Zonaandeel dit jaar"
       }
     },
     "select": {
@@ -98,6 +144,12 @@
       },
       "load_enabled": {
         "name": "Gestuurd"
+      },
+      "vacation": {
+        "name": "Vakantiemodus"
+      },
+      "cheap_price_control": {
+        "name": "Draaien bij goedkope prijs"
       }
     },
     "binary_sensor": {
@@ -107,6 +159,20 @@
       "peak_guard_active": {
         "name": "Piekbewaking actief"
       }
+    }
+  },
+  "issues": {
+    "missing_entity": {
+      "title": "SolarMind: {entity} bestaat niet",
+      "description": "SolarMind gebruikt **{entity}** ({where}, instelling `{setting}`), maar Home Assistant kent die entiteit niet (meer). Kies een andere in het SolarMind-paneel, of stel ze opnieuw in bij haar integratie. Deze melding verdwijnt vanzelf zodra de entiteit terug is."
+    },
+    "grid_sign": {
+      "title": "SolarMind: teken van de netmeter lijkt omgekeerd",
+      "description": "Al meer dan 15 minuten zou het huis minder dan niets verbruiken (productie + net < 0). Waarschijnlijk staat het teken van de netsensor verkeerd (afname moet positief zijn), of meldt de productiesensor te veel. Kijk **Instellingen > Energiemeter** in het SolarMind-paneel na. Deze melding verdwijnt vanzelf na een uur zinnige waarden of als je de instellingen wijzigt."
+    },
+    "price_source": {
+      "title": "SolarMind: spotprijzen niet leesbaar",
+      "description": "De prijsmodus staat op spotprijzen, maar SolarMind kan ze niet lezen: de Nord Pool-integratie ontbreekt of is niet geladen, of de prijssensor bestaat niet. Tot dat opgelost is rekent SolarMind met de vaste prijzen. Stel de Nord Pool-integratie in of kies een andere prijsbron bij **Instellingen > Prijzen**."
     }
   }
 }
