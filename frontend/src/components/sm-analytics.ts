@@ -383,7 +383,8 @@ export class SmAnalytics extends LitElement {
           </table>
           <div class="note">${t("a.sim.energy").replace("{imp}", fmtNum(sim.energy.import_kwh)).replace("{exp}", fmtNum(sim.energy.export_kwh))
             .replace("{from}", new Date(sim.start * 1000).toLocaleDateString(panelLocale())).replace("{to}", new Date(sim.end * 1000).toLocaleDateString(panelLocale()))}
-            ${Object.values(sc).some((v: any) => v.missing_minutes) ? html`<br />${t("a.sim.missing")}` : nothing}</div>`
+            ${Object.values(sc).some((v: any) => v.missing_minutes) ? html`<br />${t("a.sim.missing")}` : nothing}
+            ${!sim.spot_available ? html`<br />${t("a.sim.no_spot")}` : !sim.spot_formula ? html`<br />${t("a.sim.no_formula")}` : nothing}</div>`
         : nothing}
     </div>`;
   }

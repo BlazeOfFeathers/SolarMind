@@ -660,6 +660,8 @@ const nl: Record<string, string> = {
   "site.saved_today": "Vandaag bespaard",
   "site.cheap": "Goedkope stroom: verbruikers draaien",
   "site.vacation": "Vakantiemodus",
+  "a.sim.no_spot": "Dynamisch en maandgemiddelde vergelijken kan zodra er spotprijzen zijn (Nord Pool-integratie of een prijssensor).",
+  "a.sim.no_formula": "Vul de spotformule van een contract in bij Instellingen → Prijzen (nettarieven, btw, ...) om dynamisch en maandgemiddelde te vergelijken.",
 };
 
 const en: Record<string, string> = {
@@ -1141,6 +1143,8 @@ const en: Record<string, string> = {
   "site.saved_today": "Saved today",
   "site.cheap": "Cheap power: loads are running",
   "site.vacation": "Vacation mode",
+  "a.sim.no_spot": "Comparing dynamic and monthly average needs spot prices (Nord Pool integration or a price sensor).",
+  "a.sim.no_formula": "Fill in a contract's spot formula under Settings → Prices (grid fees, VAT, ...) to compare dynamic and monthly average.",
 };
 
 let lang = "nl";

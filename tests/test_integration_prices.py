@@ -139,3 +139,26 @@ async def test_price_sensor_month_average_and_tools(hass: HomeAssistant, hass_ws
 
     await client.send_json({"id": 8, "type": "solarmind/history/clear_day", "day": key})
     assert (await client.receive_json())["result"]["cleared"] is True
+
+
+async def test_vacation_label_and_switch(hass: HomeAssistant, hass_ws_client) -> None:
+    hass.states.async_set("switch.boiler", "off")
+    _entry, coordinator = await _setup(hass)
+    hass.states.async_set("sensor.grid", "400", {"unit_of_measurement": "W"})  # no surplus
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "solarmind/settings/save", "settings": {
+        "grid_power_entity": "sensor.grid", "pv_power_entity": "sensor.pv", "night_start": "00:00", "night_end": "00:01"}})
+    assert (await client.receive_json())["success"]
+    with patch("custom_components.solarmind._async_register_panel"):
+        await client.send_json({"id": 2, "type": "solarmind/loads/save", "load": {
+            "name": "Boiler", "switch_entity": "switch.boiler", "mode": "solar_night", "start_delay_s": 0, "min_off_s": 0}})
+        assert (await client.receive_json())["success"]
+        await hass.async_block_till_done()
+    coordinator = hass.data[DOMAIN][_entry.entry_id]  # reloaded after adding a load
+    await hass.services.async_call("switch", "turn_on", {"entity_id": "switch.solarmind_vacation_mode"}, blocking=True)
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert coordinator.store.settings["vacation_enabled"] is True
+    assert coordinator.live["site"]["vacation"] is True
+    lid = coordinator.store.loads[0]["id"]
+    assert coordinator.live["loads"][lid]["reason"] == "vacation"
