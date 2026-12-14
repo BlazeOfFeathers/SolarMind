@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 DOMAIN = "solarmind"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
-PLATFORMS = ["sensor", "select", "switch", "binary_sensor"]
+PLATFORMS = ["sensor", "select", "switch", "binary_sensor", "number"]
 
 STORAGE_VERSION = 1
 STORAGE_KEY = DOMAIN
@@ -253,6 +253,7 @@ DEFAULT_LOAD: dict = {
     "ev_battery_kwh": None,  # usable battery size; None = learn it from sessions
     "ev_charge_limit_entity": None,  # entities driver: the car's charge limit (%)
     "ev_min_power_w": None,  # Solar mode: always charge at least this, topped up from the grid
+    "ev_on_current": None,  # On mode: charge at this current (A); None = the maximum current
     "ev_current_step_interval_s": 30,
     # Planner: departure time
     "ev_departure_enabled": False,

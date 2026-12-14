@@ -159,6 +159,11 @@
       "peak_guard_active": {
         "name": "Piekbewaking actief"
       }
+    },
+    "number": {
+      "on_current": {
+        "name": "Laadstroom bij Aan"
+      }
     }
   },
   "issues": {

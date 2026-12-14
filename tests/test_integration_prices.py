@@ -13,7 +13,7 @@ from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.solarmind.const import DOMAIN
+from custom_components.solarmind.const import DOMAIN, VERSION
 from custom_components.solarmind.diagnostics import async_get_config_entry_diagnostics
 
 
@@ -129,7 +129,7 @@ async def test_price_sensor_month_average_and_tools(hass: HomeAssistant, hass_ws
     assert (await client.receive_json())["error"]["code"] == "no_statistics"
 
     diag = await async_get_config_entry_diagnostics(hass, entry)
-    assert diag["version"] == "0.3.0" and diag["history"]["days"] >= 1
+    assert diag["version"] == VERSION and diag["history"]["days"] >= 1
 
     # minute samples are stored per day, the main history store holds no samples
     await coordinator.async_shutdown_save()
