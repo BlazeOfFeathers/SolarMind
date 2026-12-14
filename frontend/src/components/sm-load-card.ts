@@ -17,6 +17,8 @@ export class SmLoadCard extends LitElement {
   /** Pending minimum-power choice while the user is still clicking (amps, 0 = off). */
   @state() private _minAmps: number | null = null;
   private _minTimer?: number;
+  @state() private _onAmps: number | null = null;
+  private _onTimer?: number;
 
   static styles = [
     tokens,
@@ -158,12 +160,58 @@ export class SmLoadCard extends LitElement {
     }, 700);
   }
 
+  /** Charging current in mode On: the pending click, the chosen current or the maximum. */
+  private _onCurAmps(): number {
+    if (this._onAmps !== null) return this._onAmps;
+    const min = this.load.ev_min_current ?? 6;
+    const max = this.load.ev_max_current ?? 16;
+    const chosen = this.load.ev_on_current;
+    return chosen == null ? max : Math.max(min, Math.min(max, chosen));
+  }
+
+  private _stepOn(e: Event, dir: number) {
+    e.stopPropagation();
+    const min = this.load.ev_min_current ?? 6;
+    const max = this.load.ev_max_current ?? 16;
+    const cur = this._onCurAmps();
+    const next = Math.min(max, Math.max(min, cur + dir));
+    if (next === cur) return;
+    this._onAmps = next;
+    window.clearTimeout(this._onTimer);
+    this._onTimer = window.setTimeout(() => {
+      const amps = this._onAmps ?? max;
+      // The maximum is stored as "nothing chosen", so a higher maximum later applies too.
+      this.dispatchEvent(new CustomEvent("set-on-current", {
+        detail: { id: this.load.id, current: amps >= max ? null : amps }, bubbles: true, composed: true,
+      }));
+    }, 700);
+  }
+
   protected updated(changed: Map<string, unknown>) {
     // Once the saved value catches up with the pending click, drop the local copy.
     if (changed.has("load") && this._minAmps !== null) {
       const w = this.load.ev_min_power_w;
       if ((w ? Math.round(w / this._wpa()) : 0) === this._minAmps) this._minAmps = null;
     }
+    if (changed.has("load") && this._onAmps !== null) {
+      const max = this.load.ev_max_current ?? 16;
+      if ((this.load.ev_on_current ?? max) === this._onAmps) this._onAmps = null;
+    }
+  }
+
+  private _onCurrentRow() {
+    const amps = this._onCurAmps();
+    const min = this.load.ev_min_current ?? 6;
+    const max = this.load.ev_max_current ?? 16;
+    const kw = (amps * this._wpa()) / 1000;
+    return html`<div class="minp" @click=${(e: Event) => e.stopPropagation()} title=${t("card.on_current_help")}>
+      <span class="lbl"><ha-icon icon="mdi:current-ac"></ha-icon><span>${t("f.ev_on_current")}</span></span>
+      <span class="stepper">
+        <button ?disabled=${amps <= min} @click=${(e: Event) => this._stepOn(e, -1)} aria-label="-">−</button>
+        <span class="val">${kw.toLocaleString(undefined, { maximumFractionDigits: 1 })} kW · ${amps} A</span>
+        <button ?disabled=${amps >= max} @click=${(e: Event) => this._stepOn(e, 1)} aria-label="+">+</button>
+      </span>
+    </div>`;
   }
 
   private _minPowerRow() {
@@ -233,6 +281,7 @@ export class SmLoadCard extends LitElement {
           @value-changed=${(e: CustomEvent) => this.dispatchEvent(new CustomEvent("set-mode", { detail: { id: l.id, mode: e.detail.value as Mode }, bubbles: true, composed: true }))}></sm-segmented>
       </div>
       ${l.type === "ev" && l.mode === "solar" ? this._minPowerRow() : nothing}
+      ${l.type === "ev" && l.mode === "on" ? this._onCurrentRow() : nothing}
       </div>
     </div>`;
   }

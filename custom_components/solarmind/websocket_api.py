@@ -171,6 +171,25 @@ async def ws_load_set_mode(hass: HomeAssistant, connection, msg) -> None:
 
 @websocket_api.websocket_command(
     {
+        vol.Required("type"): "solarmind/loads/set_ev_on_current",
+        vol.Required("load_id"): str,
+        vol.Required("current"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=1, max=80))),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_load_set_ev_on_current(hass: HomeAssistant, connection, msg) -> None:
+    """Charging current of a car in mode On (None: the maximum)."""
+    coordinator = _coord(hass)
+    if coordinator is None:
+        return _not_ready(connection, msg)
+    await coordinator.store.async_set_ev_on_current(msg["load_id"], msg["current"])
+    await coordinator.async_request_refresh()
+    connection.send_result(msg["id"], {"load": coordinator.store.get_load(msg["load_id"])})
+
+
+@websocket_api.websocket_command(
+    {
         vol.Required("type"): "solarmind/loads/set_ev_min_power",
         vol.Required("load_id"): str,
         vol.Required("power_w"): vol.Any(None, vol.All(vol.Coerce(float), vol.Range(min=0, max=50000))),
@@ -455,6 +474,7 @@ def async_register_websocket_commands(hass: HomeAssistant) -> None:
         ws_load_delete,
         ws_notify_test,
         ws_load_set_ev_min_power,
+        ws_load_set_ev_on_current,
         ws_load_reorder,
         ws_load_set_mode,
         ws_analytics,

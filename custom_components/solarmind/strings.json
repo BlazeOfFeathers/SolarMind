@@ -159,6 +159,11 @@
       "peak_guard_active": {
         "name": "Peak guard active"
       }
+    },
+    "number": {
+      "on_current": {
+        "name": "Charging current in On mode"
+      }
     }
   },
   "issues": {

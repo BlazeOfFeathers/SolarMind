@@ -251,6 +251,7 @@ export class SmLoadDetail extends LitElement {
               { key: "ev_phases", kind: "select", options: [{ value: "1", label: "1" }, { value: "3", label: "3" }] },
               { key: "ev_min_current", kind: "number", unit: "A" },
               { key: "ev_max_current", kind: "number", unit: "A" },
+              { key: "ev_on_current", kind: "number", unit: "A", nullable: true, helper: t("f.ev_on_current.help") },
               { key: "ev_current_step_interval_s", kind: "number", unit: "s" },
             ],
           },

@@ -662,6 +662,9 @@ const nl: Record<string, string> = {
   "site.vacation": "Vakantiemodus",
   "a.sim.no_spot": "Dynamisch en maandgemiddelde vergelijken kan zodra er spotprijzen zijn (Nord Pool-integratie of een prijssensor).",
   "a.sim.no_formula": "Vul de spotformule van een contract in bij Instellingen → Prijzen (nettarieven, btw, ...) om dynamisch en maandgemiddelde te vergelijken.",
+  "f.ev_on_current": "Laadstroom bij Aan",
+  "f.ev_on_current.help": "In modus Aan laadt de auto met deze stroom (de piekbewaking kan hem nog verlagen). Leeg = maximum.",
+  "card.on_current_help": "In modus Aan laadt de auto met deze stroom, binnen de piekgrens",
 };
 
 const en: Record<string, string> = {
@@ -1145,6 +1148,9 @@ const en: Record<string, string> = {
   "site.vacation": "Vacation mode",
   "a.sim.no_spot": "Comparing dynamic and monthly average needs spot prices (Nord Pool integration or a price sensor).",
   "a.sim.no_formula": "Fill in a contract's spot formula under Settings → Prices (grid fees, VAT, ...) to compare dynamic and monthly average.",
+  "f.ev_on_current": "Current in On mode",
+  "f.ev_on_current.help": "In mode On the car charges at this current (the peak guard can still lower it). Empty = maximum.",
+  "card.on_current_help": "In mode On the car charges at this current, within the peak limit",
 };
 
 let lang = "nl";

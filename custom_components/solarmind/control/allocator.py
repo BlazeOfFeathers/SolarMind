@@ -195,6 +195,15 @@ def _update_full(cfg: dict[str, Any], st: LoadState, rt: LoadRuntime, now: float
         rt.is_full = False
 
 
+def ev_on_current(cfg: dict[str, Any]) -> int:
+    """Charging current in mode On: the chosen current within min..max, else the maximum."""
+    lo, hi = int(cfg.get("ev_min_current", 6)), int(cfg.get("ev_max_current", 16))
+    chosen = cfg.get("ev_on_current")
+    if not chosen:
+        return hi
+    return max(lo, min(hi, int(chosen)))
+
+
 def _grid_need(cfg: dict[str, Any], st: LoadState, rt: LoadRuntime, site: SiteState) -> str | None:
     """Return a reason when this load should run regardless of solar, else None."""
     mode = cfg["mode"]
@@ -490,7 +499,8 @@ def _decide_grid(
     avail = solar_pool + headroom
     if cfg["type"] == LOAD_EV:
         wpa = ev_watts_per_amp(cfg, site.voltage)
-        amps = cfg["ev_max_current"] if avail == INF else min(cfg["ev_max_current"], math.floor(avail / wpa))
+        cap = ev_on_current(cfg) if reason == R_ALWAYS_ON else cfg["ev_max_current"]
+        amps = cap if avail == INF else min(cap, math.floor(avail / wpa))
         if reason == R_PLANNED:
             # The planned power plus whatever sun there is now, at least the minimum current.
             plan_amps = math.floor((solar_pool + site.plan_grid_w.get(lid, 0.0)) / wpa + 1e-9)
@@ -501,7 +511,7 @@ def _decide_grid(
             else:
                 rt.pending_on = None
                 return _with_timing(cfg, st, rt, site.now, Decision(lid, False, reason=R_PEAK), force=True)
-        if avail != INF and amps < cfg["ev_max_current"] and reason != R_PLANNED:
+        if avail != INF and amps < cap and reason != R_PLANNED:
             reason = R_PEAK  # turned down to stay under the quarter-hour peak
         dec = Decision(lid, True, current_a=int(amps), reason=reason, allocated_w=amps * wpa, wants_grid=True)
         return _with_timing(cfg, st, rt, site.now, _rate_limit_current(cfg, st, rt, site.now, dec), grid=True)

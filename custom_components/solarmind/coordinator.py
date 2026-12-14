@@ -37,6 +37,7 @@ from .control.allocator import (
     SiteState,
     actual_power,
     allocate,
+    ev_on_current,
     evaluate_night_need,
 )
 from .control.eta import MIN_CHARGING_W, CapacityLearner, PowerAverager, capacity_from_car_estimate, time_to_soc_s
@@ -836,7 +837,7 @@ class SolarMindCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             min_w = cfg.get("ev_min_power_w") if cfg.get("mode") == "solar" else None
             power = max(float(min_w or 0), cfg.get("ev_min_current", 6) * wpa)
             if cfg.get("mode") == "on":
-                power = cfg.get("ev_max_current", 16) * wpa  # "On" charges at full current
+                power = ev_on_current(cfg) * wpa  # "On" charges at the chosen current
             out["eta_estimated"] = True
         full = time_to_soc_s(st.soc, 100.0, capacity, power)
         out["eta_full_s"] = None if full is None else round(full)

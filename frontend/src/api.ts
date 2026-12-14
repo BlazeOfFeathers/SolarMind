@@ -11,6 +11,8 @@ export const reorderLoads = (hass: Hass, order: string[]) =>
   hass.connection.sendMessagePromise({ type: "solarmind/loads/reorder", order });
 export const setMode = (hass: Hass, load_id: string, mode: Mode) =>
   hass.connection.sendMessagePromise({ type: "solarmind/loads/set_mode", load_id, mode });
+export const setEvOnCurrent = (hass: Hass, load_id: string, current: number | null) =>
+  hass.connection.sendMessagePromise({ type: "solarmind/loads/set_ev_on_current", load_id, current });
 export const setEvMinPower = (hass: Hass, load_id: string, power_w: number | null) =>
   hass.connection.sendMessagePromise({ type: "solarmind/loads/set_ev_min_power", load_id, power_w });
 export const notifyTest = (hass: Hass) => hass.connection.sendMessagePromise({ type: "solarmind/notify/test" });
